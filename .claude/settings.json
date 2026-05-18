@@ -1,0 +1,5 @@
+{
+  "project.description": "企业财务与差旅管理ERP系统。NestJS + Prisma + PostgreSQL 后端，React + Ant Design 前端。涵盖报销、审批工作流、预算控制、资金管理、发票核销、银行对账、会计凭证等核心财务模块。",
+  "project.tags": ["nestjs", "prisma", "postgresql", "erp", "finance", "react"],
+  "worktree.baseRef": "fresh"
+}

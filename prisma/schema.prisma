@@ -1,0 +1,1131 @@
+// Prisma Schema: Enterprise ERP - RBAC + Travel + Finance
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ═══════════════════════════════════════════════════
+// 枚举
+// ═══════════════════════════════════════════════════
+
+enum TravelStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  SETTLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ── 财务模块枚举 ──
+
+enum ReimbursementStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  PENDING_PAYMENT
+  PAID
+  CANCELLED
+}
+
+enum InvoiceType {
+  VAT_SPECIAL
+  VAT_GENERAL
+  VAT_ELECTRONIC
+  VAT_ROAD
+  VAT_TAXI
+  VAT_TRAIN
+  VAT_AIR
+  VAT_MEAL
+  VAT_ACCOMMODATION
+  VAT_OTHER
+}
+
+enum InvoiceStatus {
+  NORMAL
+  VOID
+  REVERSED
+}
+
+enum InvoiceVerifyStatus {
+  UNVERIFIED
+  VERIFIED
+  INCONSISTENT
+  EXPIRED
+}
+
+enum BudgetStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  FROZEN
+  CLOSED
+}
+
+enum BudgetAction {
+  FREEZE
+  UNFREEZE
+  CONSUME
+  RETURN
+  ADJUST
+}
+
+enum BudgetSourceType {
+  REIMBURSEMENT
+  PAYMENT
+  ADVANCE
+  PURCHASE
+  OTHER
+}
+
+enum TriggerType {
+  REIMBURSEMENT
+  INVOICE_VERIFY
+  BUDGET_APPLY
+  PAYMENT
+}
+
+enum NodeType {
+  APPROVER
+  CC
+  CONDITION
+}
+
+enum ApprovalRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ApprovalAction {
+  APPROVE
+  REJECT
+  DELEGATE
+  ADD_SIGN
+}
+
+enum PaymentMethod {
+  ONLINE_BANK
+  CHEQUE
+  CASH
+  ALIPAY
+  WECHAT
+  TRANSFER
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum PaymentSourceType {
+  REIMBURSEMENT
+  INVOICE_PAYMENT
+  ADVANCE
+  SALARY
+  OTHER
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum MatchStatus {
+  UNMATCHED
+  MATCHED
+  PARTIAL_MATCH
+}
+
+enum ReceiptStatus {
+  UNCONFIRMED
+  CONFIRMED
+  CANCELLED
+}
+
+enum ImportStatus {
+  IMPORTING
+  COMPLETED
+  FAILED
+}
+
+enum AdjustmentType {
+  TIMING_DIFF
+  AMOUNT_DIFF
+  MISSING_RECORD
+  DUPLICATE
+  OTHER
+}
+
+enum OutboxStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+// ═══════════════════════════════════════════════════
+// 基础系统
+// ═══════════════════════════════════════════════════
+
+model User {
+  id                 String              @id @default(cuid())
+  username           String              @unique
+  password           String
+  realName           String              @map("real_name")
+  email              String?             @unique
+  phone              String?
+  avatar             String?
+  status             Int                 @default(1)
+  departmentId       String?             @map("department_id")
+  department         Department?         @relation(fields: [departmentId], references: [id])
+  roles              UserRole[]
+  refreshTokens      RefreshToken[]
+  travelApplications TravelApplication[] @relation("TravelApplicant")
+  travelApprovals    TravelApproval[]    @relation("TravelApprover")
+  approvalRecords    ApprovalRecord[]
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  deletedAt          DateTime?           @map("deleted_at")
+
+  @@map("sys_user")
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  name        String           @unique
+  label       String
+  status      Int              @default(1)
+  sort        Int              @default(0)
+  remark      String?
+  users       UserRole[]
+  menus       RoleMenu[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  deletedAt   DateTime?        @map("deleted_at")
+
+  @@map("sys_role")
+}
+
+model UserRole {
+  userId String @map("user_id")
+  roleId String @map("role_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("sys_user_role")
+}
+
+model Department {
+  id        String       @id @default(cuid())
+  name      String
+  code      String?      @unique
+  parentId  String?      @map("parent_id")
+  parent    Department?  @relation("DepartmentTree", fields: [parentId], references: [id])
+  children  Department[] @relation("DepartmentTree")
+  users     User[]
+  sort      Int          @default(0)
+  status    Int          @default(1)
+  leader    String?
+  phone     String?
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+  deletedAt DateTime?    @map("deleted_at")
+
+  @@map("sys_department")
+}
+
+model Menu {
+  id        String     @id @default(cuid())
+  parentId  String?    @map("parent_id")
+  parent    Menu?      @relation("MenuTree", fields: [parentId], references: [id])
+  children  Menu[]     @relation("MenuTree")
+  name      String
+  type      Int        @default(1)
+  path      String?
+  component String?
+  perm      String?
+  icon      String?
+  sort      Int        @default(0)
+  visible   Int        @default(1)
+  status    Int        @default(1)
+  keepAlive Int?       @default(1) @map("keep_alive")
+  isFrame   Int?       @default(0) @map("is_frame")
+  roles     RoleMenu[]
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+  deletedAt DateTime?  @map("deleted_at")
+
+  @@map("sys_menu")
+}
+
+model RoleMenu {
+  roleId String @map("role_id")
+  menuId String @map("menu_id")
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  menu   Menu   @relation(fields: [menuId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, menuId])
+  @@map("sys_role_menu")
+}
+
+model Permission {
+  id        String           @id @default(cuid())
+  parentId  String?          @map("parent_id")
+  parent    Permission?      @relation("PermissionTree", fields: [parentId], references: [id])
+  children  Permission[]     @relation("PermissionTree")
+  name      String
+  code      String           @unique
+  method    String?
+  path      String?
+  type      Int              @default(1)
+  sort      Int              @default(0)
+  remark    String?
+  roles     RolePermission[]
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+  deletedAt DateTime?        @map("deleted_at")
+
+  @@map("sys_permission")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id")
+  permissionId String     @map("permission_id")
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("sys_role_permission")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("sys_refresh_token")
+}
+
+// ═══════════════════════════════════════════════════
+// 差旅模块
+// ═══════════════════════════════════════════════════
+
+model TravelApplication {
+  id             String       @id @default(cuid())
+  applicantId    String       @map("applicant_id")
+  applicant      User         @relation("TravelApplicant", fields: [applicantId], references: [id])
+  title          String
+  destination    String
+  departureDate  DateTime     @map("departure_date")
+  returnDate     DateTime     @map("return_date")
+  duration       Int
+  transportation String
+  description    String?
+  status         TravelStatus @default(DRAFT)
+  attachments    String?
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+
+  approvals TravelApproval[]
+  budgets   TravelBudget[]
+
+  @@map("travel_application")
+}
+
+model TravelApproval {
+  id            String            @id @default(cuid())
+  applicationId String            @map("application_id")
+  application   TravelApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  approverId    String            @map("approver_id")
+  approver      User              @relation("TravelApprover", fields: [approverId], references: [id])
+  level         Int               @default(1)
+  status        ApprovalStatus    @default(PENDING)
+  comment       String?
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  @@map("travel_approval")
+}
+
+model TravelBudget {
+  id              String            @id @default(cuid())
+  applicationId   String            @map("application_id")
+  application     TravelApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  category        String
+  estimatedAmount Decimal           @map("estimated_amount")
+  actualAmount    Decimal?          @map("actual_amount")
+  description     String?
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  @@map("travel_budget")
+}
+
+// ═══════════════════════════════════════════════════
+// 财务核心
+// ═══════════════════════════════════════════════════
+
+model Currency {
+  id            String  @id @default(cuid())
+  code          String  @unique
+  name          String
+  symbol        String
+  decimalPlaces Int     @default(2) @map("decimal_places")
+  isActive      Boolean @default(true) @map("is_active")
+  sort          Int     @default(0)
+
+  @@map("fin_currency")
+}
+
+model ExchangeRate {
+  id            String   @id @default(cuid())
+  fromCurrency  String   @map("from_currency")
+  toCurrency    String   @map("to_currency")
+  rate          Decimal  @db.Decimal(18, 8)
+  effectiveDate DateTime @map("effective_date")
+  source        String   @default("MANUAL")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@map("fin_exchange_rate")
+}
+
+model CostCenter {
+  id           String     @id @default(cuid())
+  code         String     @unique
+  name         String
+  parentId     String?    @map("parent_id")
+  parent       CostCenter?  @relation("CostCenterTree", fields: [parentId], references: [id])
+  children     CostCenter[] @relation("CostCenterTree")
+  departmentId String     @map("department_id")
+  managerId    String     @map("manager_id")
+  status       Int        @default(1)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  deletedAt    DateTime?  @map("deleted_at")
+
+  @@map("fin_cost_center")
+}
+
+model BankAccount {
+  id           String        @id @default(cuid())
+  accountName  String        @map("account_name")
+  accountNo    String        @unique @map("account_no")
+  bankName     String        @map("bank_name")
+  branchName   String?       @map("branch_name")
+  currencyCode String        @default("CNY") @map("currency_code")
+  balance      Decimal       @default(0) @db.Decimal(18, 2)
+  status       Int           @default(1)
+  isActive     Boolean       @default(true) @map("is_active")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
+
+  payments       Payment[]
+  receipts       Receipt[]
+  cashFlows      CashFlowRecord[]
+  bankStatements BankStatement[]
+
+  @@map("fin_bank_account")
+}
+
+model AccountSubject {
+  id        String           @id @default(cuid())
+  code      String           @unique
+  name      String
+  type      String           // asset / liability / equity / income / expense
+  parentId  String?          @map("parent_id")
+  parent    AccountSubject?  @relation("SubjectTree", fields: [parentId], references: [id])
+  children  AccountSubject[] @relation("SubjectTree")
+  level     Int
+  isLeaf    Boolean          @default(true) @map("is_leaf")
+  status    Int              @default(1)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+  deletedAt DateTime?        @map("deleted_at")
+
+  voucherEntries VoucherEntry[]
+
+  @@map("fin_account_subject")
+}
+
+model ExpenseType {
+  id             String  @id @default(cuid())
+  code           String  @unique
+  name           String
+  parentId       String? @map("parent_id")
+  hasInvoice     Boolean @default(false) @map("has_invoice")
+  budgetCategory String? @map("budget_category")
+  status         Int     @default(1)
+  sort           Int     @default(0)
+
+  @@map("fin_expense_type")
+}
+
+// ═══════════════════════════════════════════════════
+// 报销模块
+// ═══════════════════════════════════════════════════
+
+model Reimbursement {
+  id            String              @id @default(cuid())
+  requestNo     String              @unique @map("request_no")
+  applicantId   String              @map("applicant_id")
+  departmentId  String              @map("department_id")
+  costCenterId  String?             @map("cost_center_id")
+  projectId     String?             @map("project_id")
+  title         String
+  description   String?
+  totalAmount   Decimal             @map("total_amount") @db.Decimal(18, 2)
+  currencyCode  String              @default("CNY") @map("currency_code")
+  status        ReimbursementStatus @default(DRAFT)
+  urgent        Boolean             @default(false)
+  paidAt        DateTime?           @map("paid_at")
+  paidAmount    Decimal?            @map("paid_amount") @db.Decimal(18, 2)
+  budgetFrozen  Boolean             @default(false) @map("budget_frozen")
+  version       Int                 @default(0)
+  createdBy     String              @map("created_by")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+  deletedAt     DateTime?           @map("deleted_at")
+
+  items       ReimbursementItem[]
+  attachments ReimbursementAttachment[]
+  invoiceLinks InvoiceReimbursementLink[]
+
+  @@map("fin_reimbursement")
+}
+
+model ReimbursementItem {
+  id               String   @id @default(cuid())
+  reimbursementId  String   @map("reimbursement_id")
+  expenseType      String   @map("expense_type")
+  originalAmount   Decimal  @map("original_amount") @db.Decimal(18, 2)
+  originalCurrency String   @default("CNY") @map("original_currency")
+  exchangeRate     Decimal  @default(1) @map("exchange_rate") @db.Decimal(18, 8)
+  localAmount      Decimal  @map("local_amount") @db.Decimal(18, 2)
+  receiptDate      DateTime @map("receipt_date")
+  description      String?
+  invoiceId        String?  @map("invoice_id")
+  projectId        String?  @map("project_id")
+  quantity         Decimal? @db.Decimal(18, 4)
+  unitPrice        Decimal? @map("unit_price") @db.Decimal(18, 4)
+  billable         Boolean  @default(true)
+  sort             Int      @default(0)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  reimbursement Reimbursement @relation(fields: [reimbursementId], references: [id], onDelete: Cascade)
+
+  @@map("fin_reimbursement_item")
+}
+
+model ReimbursementAttachment {
+  id               String   @id @default(cuid())
+  reimbursementId  String   @map("reimbursement_id")
+  fileName         String   @map("file_name")
+  fileUrl          String   @map("file_url")
+  fileSize         Int      @map("file_size")
+  fileType         String   @map("file_type")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  reimbursement Reimbursement @relation(fields: [reimbursementId], references: [id], onDelete: Cascade)
+
+  @@map("fin_reimbursement_attachment")
+}
+
+// ═══════════════════════════════════════════════════
+// 发票模块
+// ═══════════════════════════════════════════════════
+
+model Invoice {
+  id                String              @id @default(cuid())
+  invoiceNo         String              @map("invoice_no")
+  invoiceCode       String?             @map("invoice_code")
+  invoiceType       InvoiceType         @map("invoice_type")
+  issuerName        String              @map("issuer_name")
+  issuerTaxId       String?             @map("issuer_tax_id")
+  issuerAddress     String?             @map("issuer_address")
+  issuerBank        String?             @map("issuer_bank")
+  issuerBankAccount String?             @map("issuer_bank_account")
+  buyerName         String              @map("buyer_name")
+  buyerTaxId        String?             @map("buyer_tax_id")
+  issueDate         DateTime            @map("issue_date")
+  amount            Decimal             @db.Decimal(18, 2)
+  taxAmount         Decimal             @map("tax_amount") @db.Decimal(18, 2)
+  totalAmount       Decimal             @map("total_amount") @db.Decimal(18, 2)
+  taxRate           Decimal             @map("tax_rate") @db.Decimal(5, 4)
+  currencyCode      String              @default("CNY") @map("currency_code")
+  originalAmount    Decimal?            @map("original_amount") @db.Decimal(18, 2)
+  exchangeRate      Decimal?            @map("exchange_rate") @db.Decimal(18, 8)
+  localAmount       Decimal?            @map("local_amount") @db.Decimal(18, 2)
+  status            InvoiceStatus       @default(NORMAL)
+  verifyStatus      InvoiceVerifyStatus @default(UNVERIFIED) @map("verify_status")
+  verifyResult      String?             @map("verify_result")
+  machineCode       String?             @map("machine_code")
+  drawer            String?
+  reviewer          String?
+  remark            String?
+  imageUrl          String?             @map("image_url")
+  ocrRaw            String?             @map("ocr_raw")
+  createdBy         String              @map("created_by")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+  deletedAt         DateTime?           @map("deleted_at")
+
+  items         InvoiceItem[]
+  reimbursementLinks InvoiceReimbursementLink[]
+  writeOffs     InvoiceWriteOff[]
+
+  @@unique([invoiceNo, invoiceCode])
+  @@map("fin_invoice")
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  invoiceId   String  @map("invoice_id")
+  itemName    String  @map("item_name")
+  specification String?
+  unit        String?
+  quantity    Decimal? @db.Decimal(18, 4)
+  unitPrice   Decimal? @map("unit_price") @db.Decimal(18, 4)
+  amount      Decimal  @db.Decimal(18, 2)
+  taxRate     Decimal  @map("tax_rate") @db.Decimal(5, 4)
+  taxAmount   Decimal  @map("tax_amount") @db.Decimal(18, 2)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@map("fin_invoice_item")
+}
+
+model InvoiceReimbursementLink {
+  id               String   @id @default(cuid())
+  invoiceId        String   @map("invoice_id")
+  reimbursementId  String   @map("reimbursement_id")
+  allocatedAmount  Decimal  @map("allocated_amount") @db.Decimal(18, 2)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  invoice       Invoice       @relation(fields: [invoiceId], references: [id])
+  reimbursement Reimbursement @relation(fields: [reimbursementId], references: [id])
+
+  @@map("fin_invoice_reimbursement_link")
+}
+
+model InvoiceWriteOff {
+  id              String   @id @default(cuid())
+  invoiceId       String   @map("invoice_id")
+  writeOffType    String   @map("write_off_type")  // DEDUCTION / REIMBURSEMENT / TRANSFER
+  writeOffAmount  Decimal  @map("write_off_amount") @db.Decimal(18, 2)
+  writeOffDate    DateTime @map("write_off_date")
+  sourceType      String   @map("source_type")
+  sourceId        String   @map("source_id")
+  createdBy       String   @map("created_by")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@map("fin_invoice_write_off")
+}
+
+// ═══════════════════════════════════════════════════
+// 预算模块
+// ═══════════════════════════════════════════════════
+
+model Budget {
+  id           String       @id @default(cuid())
+  fiscalYear   Int          @map("fiscal_year")
+  budgetNo     String       @unique @map("budget_no")
+  name         String
+  departmentId String       @map("department_id")
+  projectId    String?      @map("project_id")
+  costCenterId String?      @map("cost_center_id")
+  totalAmount  Decimal      @map("total_amount") @db.Decimal(18, 2)
+  currencyCode String       @default("CNY") @map("currency_code")
+  status       BudgetStatus @default(DRAFT)
+  remark       String?
+  version      Int          @default(0)
+  createdBy    String       @map("created_by")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+  deletedAt    DateTime?    @map("deleted_at")
+
+  items       BudgetItem[]
+  consumptions BudgetConsumption[]
+
+  @@map("fin_budget")
+}
+
+model BudgetItem {
+  id              String  @id @default(cuid())
+  budgetId        String  @map("budget_id")
+  expenseType     String  @map("expense_type")
+  budgetAmount    Decimal @map("budget_amount") @db.Decimal(18, 2)
+  usedAmount      Decimal @default(0) @map("used_amount") @db.Decimal(18, 2)
+  frozenAmount    Decimal @default(0) @map("frozen_amount") @db.Decimal(18, 2)
+  availableAmount Decimal @map("available_amount") @db.Decimal(18, 2)
+  version         Int     @default(0)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@map("fin_budget_item")
+}
+
+model BudgetConsumption {
+  id            String           @id @default(cuid())
+  budgetId      String           @map("budget_id")
+  budgetItemId  String           @map("budget_item_id")
+  sourceType    BudgetSourceType @map("source_type")
+  sourceId      String           @map("source_id")
+  sourceNo      String           @map("source_no")
+  action        BudgetAction
+  amount        Decimal          @db.Decimal(18, 2)
+  balanceBefore Decimal          @map("balance_before") @db.Decimal(18, 2)
+  balanceAfter  Decimal          @map("balance_after") @db.Decimal(18, 2)
+  currencyCode  String           @default("CNY") @map("currency_code")
+  description   String?
+  createdBy     String           @map("created_by")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  budget Budget @relation(fields: [budgetId], references: [id])
+
+  @@map("fin_budget_consumption")
+}
+
+// ═══════════════════════════════════════════════════
+// 审批工作流模块
+// ═══════════════════════════════════════════════════
+
+model ApprovalWorkflow {
+  id               String      @id @default(cuid())
+  name             String
+  code             String      @unique
+  description      String?
+  triggerType      TriggerType @map("trigger_type")
+  triggerCondition Json?       @map("trigger_condition")
+  isActive         Boolean     @default(true) @map("is_active")
+  version          Int         @default(0)
+  createdBy        String      @map("created_by")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+  deletedAt        DateTime?   @map("deleted_at")
+
+  nodes           ApprovalWorkflowNode[]
+  approvalRequests ApprovalRequest[]
+
+  @@map("fin_approval_workflow")
+}
+
+model ApprovalWorkflowNode {
+  id           String   @id @default(cuid())
+  workflowId   String   @map("workflow_id")
+  parentNodeId String?  @map("parent_node_id")
+  nodeType     NodeType @map("node_type")
+  nodeName     String   @map("node_name")
+  sortOrder    Int      @default(0) @map("sort_order")
+  config       Json
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  workflow ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@map("fin_approval_workflow_node")
+}
+
+model ApprovalRequest {
+  id            String                @id @default(cuid())
+  workflowId    String                @map("workflow_id")
+  sourceType    TriggerType           @map("source_type")
+  sourceId      String                @map("source_id")
+  sourceNo      String                @map("source_no")
+  title         String
+  applicantId   String                @map("applicant_id")
+  departmentId  String                @map("department_id")
+  totalAmount   Decimal               @map("total_amount") @db.Decimal(18, 2)
+  currencyCode  String                @default("CNY") @map("currency_code")
+  status        ApprovalRequestStatus @default(PENDING)
+  currentNodeId String?               @map("current_node_id")
+  formData      Json?                 @map("form_data")
+  submittedAt   DateTime?             @map("submitted_at")
+  completedAt   DateTime?             @map("completed_at")
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+  deletedAt     DateTime?             @map("deleted_at")
+
+  workflow ApprovalWorkflow @relation(fields: [workflowId], references: [id])
+  records  ApprovalRecord[]
+
+  @@map("fin_approval_request")
+}
+
+model ApprovalRecord {
+  id             String         @id @default(cuid())
+  requestId      String         @map("request_id")
+  nodeId         String         @map("node_id")
+  approverId     String         @map("approver_id")
+  action         ApprovalAction
+  comment        String?
+  attachments    String?
+  delegateFromId String?        @map("delegate_from_id")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  request ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  approver User           @relation(fields: [approverId], references: [id])
+
+  @@map("fin_approval_record")
+}
+
+// ═══════════════════════════════════════════════════
+// 资金流水模块
+// ═══════════════════════════════════════════════════
+
+model Payment {
+  id              String          @id @default(cuid())
+  paymentNo       String          @unique @map("payment_no")
+  sourceType      PaymentSourceType @map("source_type")
+  sourceId        String          @map("source_id")
+  payeeName       String          @map("payee_name")
+  payeeAccountNo  String?         @map("payee_account_no")
+  payeeBank       String?         @map("payee_bank")
+  amount          Decimal         @db.Decimal(18, 2)
+  currencyCode    String          @default("CNY") @map("currency_code")
+  exchangeRate    Decimal?        @map("exchange_rate") @db.Decimal(18, 8)
+  localAmount     Decimal?        @map("local_amount") @db.Decimal(18, 2)
+  bankAccountId   String          @map("bank_account_id")
+  paymentMethod   PaymentMethod   @map("payment_method")
+  status          PaymentStatus   @default(PENDING)
+  purpose         String?
+  plannedDate     DateTime?       @map("planned_date")
+  paidAt          DateTime?       @map("paid_at")
+  transactionNo   String?         @map("transaction_no")
+  remark          String?
+  version         Int             @default(0)
+  createdBy       String          @map("created_by")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  deletedAt       DateTime?       @map("deleted_at")
+
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id])
+
+  @@map("fin_payment")
+}
+
+model CashFlowRecord {
+  id              String          @id @default(cuid())
+  bankAccountId   String          @map("bank_account_id")
+  transactionType TransactionType @map("transaction_type")
+  amount          Decimal         @db.Decimal(18, 2)
+  currencyCode    String          @default("CNY") @map("currency_code")
+  localAmount     Decimal?        @map("local_amount") @db.Decimal(18, 2)
+  exchangeRate    Decimal?        @map("exchange_rate") @db.Decimal(18, 8)
+  balanceBefore   Decimal         @map("balance_before") @db.Decimal(18, 2)
+  balanceAfter    Decimal         @map("balance_after") @db.Decimal(18, 2)
+  transactionDate DateTime        @map("transaction_date")
+  description     String?
+  sourceType      String          @map("source_type")
+  sourceId        String?         @map("source_id")
+  bankNo          String?         @map("bank_no")
+  matchedStatus   MatchStatus     @default(UNMATCHED) @map("matched_status")
+  createdBy       String?         @map("created_by")
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id])
+
+  @@index([bankAccountId, transactionDate])
+  @@index([matchedStatus])
+  @@map("fin_cash_flow_record")
+}
+
+model Receipt {
+  id             String         @id @default(cuid())
+  receiptNo      String         @unique @map("receipt_no")
+  sourceType     String         @map("source_type")
+  sourceId       String?        @map("source_id")
+  payerName      String         @map("payer_name")
+  amount         Decimal        @db.Decimal(18, 2)
+  currencyCode   String         @default("CNY") @map("currency_code")
+  bankAccountId  String         @map("bank_account_id")
+  status         ReceiptStatus  @default(UNCONFIRMED)
+  receivedAt     DateTime?      @map("received_at")
+  transactionNo  String?        @map("transaction_no")
+  remark         String?
+  createdBy      String         @map("created_by")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  deletedAt      DateTime?      @map("deleted_at")
+
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id])
+
+  @@map("fin_receipt")
+}
+
+// ═══════════════════════════════════════════════════
+// 对账模块
+// ═══════════════════════════════════════════════════
+
+model BankStatementImport {
+  id             String       @id @default(cuid())
+  bankAccountId  String       @map("bank_account_id")
+  fileName       String       @map("file_name")
+  importBatchNo  String       @unique @map("import_batch_no")
+  totalCount     Int          @default(0) @map("total_count")
+  matchedCount   Int          @default(0) @map("matched_count")
+  unmatchedCount Int          @default(0) @map("unmatched_count")
+  status         ImportStatus @default(IMPORTING)
+  errorMessage   String?      @map("error_message")
+  importedBy     String       @map("imported_by")
+  importedAt     DateTime     @default(now()) @map("imported_at")
+
+  statements BankStatement[]
+
+  @@map("fin_bank_statement_import")
+}
+
+model BankStatement {
+  id                  String      @id @default(cuid())
+  importBatchId       String      @map("import_batch_id")
+  bankAccountId       String      @map("bank_account_id")
+  transactionDate     DateTime    @map("transaction_date")
+  valueDate           DateTime?   @map("value_date")
+  amount              Decimal     @db.Decimal(18, 2)
+  balance             Decimal     @db.Decimal(18, 2)
+  description         String?
+  counterpartyName    String?     @map("counterparty_name")
+  counterpartyAccount String?     @map("counterparty_account")
+  referenceNo         String?     @map("reference_no")
+  currencyCode        String      @default("CNY") @map("currency_code")
+  rawData             Json?       @map("raw_data")
+  matchedStatus       MatchStatus @default(UNMATCHED) @map("matched_status")
+  matchedAt           DateTime?   @map("matched_at")
+  createdAt           DateTime    @default(now()) @map("created_at")
+
+  importBatch BankStatementImport @relation(fields: [importBatchId], references: [id])
+  bankAccount BankAccount         @relation(fields: [bankAccountId], references: [id])
+
+  @@index([bankAccountId, transactionDate])
+  @@index([matchedStatus])
+  @@map("fin_bank_statement")
+}
+
+model ReconciliationRule {
+  id         String   @id @default(cuid())
+  name       String
+  ruleType   String   @map("rule_type")   // AMOUNT_MATCH / REFERENCE_MATCH / TWO_WAY / THREE_WAY
+  sourceType String   @map("source_type") // PAYMENT / RECEIPT / CASH_FLOW
+  config     Json
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("fin_reconciliation_rule")
+}
+
+model ReconciliationMatch {
+  id               String   @id @default(cuid())
+  ruleId           String   @map("rule_id")
+  matchType        String   @map("match_type")    // AUTO / MANUAL
+  sourceType       String   @map("source_type")
+  sourceId         String   @map("source_id")
+  bankStatementId  String   @map("bank_statement_id")
+  matchStatus      String   @map("match_status")  // FULL_MATCH / PARTIAL_MATCH / MISMATCH
+  amountDifference Decimal  @map("amount_difference") @db.Decimal(18, 2)
+  matchedBy        String?  @map("matched_by")
+  matchedAt        DateTime @default(now()) @map("matched_at")
+  remark           String?
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  adjustments ReconciliationAdjustment[]
+
+  @@map("fin_reconciliation_match")
+}
+
+model ReconciliationAdjustment {
+  id              String         @id @default(cuid())
+  matchId         String         @map("match_id")
+  adjustmentType  AdjustmentType @map("adjustment_type")
+  description     String
+  amount          Decimal        @db.Decimal(18, 2)
+  resolution      String         @default("PENDING")  // PENDING / RESOLVED / IGNORED
+  resolvedBy      String?        @map("resolved_by")
+  resolvedAt      DateTime?      @map("resolved_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+
+  match ReconciliationMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@map("fin_reconciliation_adjustment")
+}
+
+// ═══════════════════════════════════════════════════
+// 审计日志
+// ═══════════════════════════════════════════════════
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  auditNo        String   @unique @map("audit_no")
+  action         String
+  entityType     String   @map("entity_type")
+  entityId       String   @map("entity_id")
+  entityNo       String?  @map("entity_no")
+  operatorId     String   @map("operator_id")
+  operatorName   String?  @map("operator_name")
+  departmentId   String?  @map("department_id")
+  changes        Json?
+  snapshotBefore Json?    @map("snapshot_before")
+  snapshotAfter  Json?    @map("snapshot_after")
+  sourceIp       String?  @map("source_ip")
+  userAgent      String?  @map("user_agent")
+  traceId        String?  @map("trace_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([entityType, entityId])
+  @@index([operatorId])
+  @@index([action, createdAt])
+  @@index([createdAt])
+  @@map("fin_audit_log")
+}
+
+// ═══════════════════════════════════════════════════
+// 事务性 Outbox
+// ═══════════════════════════════════════════════════
+
+model OutboxMessage {
+  id             String       @id @default(cuid())
+  aggregateType  String       @map("aggregate_type")
+  aggregateId    String       @map("aggregate_id")
+  eventType      String       @map("event_type")
+  payload        Json
+  status         OutboxStatus @default(PENDING)
+  retryCount     Int          @default(0) @map("retry_count")
+  maxRetries     Int          @default(3) @map("max_retries")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  processedAt    DateTime?    @map("processed_at")
+
+  @@index([status, createdAt])
+  @@map("fin_outbox_message")
+}
+
+// ═══════════════════════════════════════════════════
+// 会计凭证模块
+// ═══════════════════════════════════════════════════
+
+enum VoucherType {
+  GENERAL      // 记账凭证
+  RECEIPT      // 收款凭证
+  PAYMENT      // 付款凭证
+  TRANSFER     // 转账凭证
+}
+
+enum VoucherStatus {
+  DRAFT        // 草稿
+  POSTED       // 已过账
+  REVERSED     // 已冲销
+}
+
+enum Direction {
+  DEBIT        // 借方
+  CREDIT       // 贷方
+}
+
+enum PeriodStatus {
+  OPEN         // 开启
+  CLOSED       // 已关账
+  LOCKED       // 锁定
+}
+
+model FiscalPeriod {
+  id           String       @id @default(cuid())
+  fiscalYear   Int          @map("fiscal_year")
+  periodNumber Int          @map("period_number")
+  startDate    DateTime     @map("start_date")
+  endDate      DateTime     @map("end_date")
+  status       PeriodStatus @default(OPEN)
+  closedAt     DateTime?    @map("closed_at")
+  closedBy     String?      @map("closed_by")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  @@unique([fiscalYear, periodNumber])
+  @@map("fin_fiscal_period")
+}
+
+model Voucher {
+  id                String       @id @default(cuid())
+  voucherNo         String       @unique @map("voucher_no")
+  voucherDate       DateTime     @map("voucher_date")
+  fiscalYear        Int          @map("fiscal_year")
+  periodNumber      Int          @map("period_number")
+  voucherType       VoucherType  @default(GENERAL) @map("voucher_type")
+  sourceType        String?      @map("source_type")
+  sourceId          String?      @map("source_id")
+  sourceNo          String?      @map("source_no")
+  summary           String
+  totalDebit        Decimal      @map("total_debit") @db.Decimal(18, 2)
+  totalCredit       Decimal      @map("total_credit") @db.Decimal(18, 2)
+  attachmentCount   Int          @default(0) @map("attachment_count")
+  status            VoucherStatus @default(DRAFT)
+  postedBy          String?      @map("posted_by")
+  postedAt          DateTime?    @map("posted_at")
+  reversedVoucherId String?      @map("reversed_voucher_id")
+  createdBy         String       @map("created_by")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+  deletedAt         DateTime?    @map("deleted_at")
+
+  entries VoucherEntry[]
+
+  @@map("fin_voucher")
+}
+
+model VoucherEntry {
+  id               String   @id @default(cuid())
+  voucherId        String   @map("voucher_id")
+  accountSubjectId String   @map("account_subject_id")
+  direction        Direction
+  amount           Decimal  @db.Decimal(18, 2)
+  currencyCode     String   @default("CNY") @map("currency_code")
+  summary          String?
+  departmentId     String?  @map("department_id")
+  costCenterId     String?  @map("cost_center_id")
+  sort             Int      @default(0)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  voucher Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  accountSubject AccountSubject @relation(fields: [accountSubjectId], references: [id])
+
+  @@map("fin_voucher_entry")
+}
+
+model VoucherGenerationRule {
+  id           String  @id @default(cuid())
+  name         String
+  sourceType   String  @map("source_type")   // REIMBURSEMENT / PAYMENT / RECEIPT
+  mappingRules Json    @map("mapping_rules")  // [{"expenseType":"TRAVEL","debitSubject":"600101","creditSubject":"100101"},...]
+  isActive     Boolean @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("fin_voucher_generation_rule")
+}

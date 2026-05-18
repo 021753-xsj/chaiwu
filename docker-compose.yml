@@ -1,0 +1,57 @@
+version: "3.8"
+
+services:
+  # ---- PostgreSQL 数据库 ----
+  db:
+    image: postgres:16-alpine
+    container_name: erp-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: erp_finance
+      POSTGRES_USER: erp_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-erp_secret}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp_user -d erp_finance"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---- 后端 API 服务 ----
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: erp-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://erp_user:${DB_PASSWORD:-erp_secret}@db:5432/erp_finance?schema=public
+      JWT_SECRET: ${JWT_SECRET:-jwt-secret-change-in-production}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-jwt-refresh-secret-change-in-production}
+    ports:
+      - "3000:3000"
+
+  # ---- 前端 Web 应用 ----
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: erp-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      VITE_API_BASE_URL: /api
+    ports:
+      - "5173:80"
+
+volumes:
+  pgdata:
